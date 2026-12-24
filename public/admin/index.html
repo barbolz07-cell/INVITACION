@@ -1,0 +1,38 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Administrar invitaciones</title>
+<style>body{font:16px/1.5 Georgia,serif;background:#fbf7ee;color:#4a4034;max-width:640px;margin:auto;padding:16px}label{display:block;margin:10px 0}input,textarea,select{display:block;width:100%;box-sizing:border-box;padding:8px;font:inherit}button{padding:8px 14px;margin:4px 4px 4px 0;cursor:pointer}li{margin:8px 0}#msg{position:sticky;top:0;background:#efe4cc;padding:4px 8px}</style>
+<h1>Mis invitaciones</h1><div id="msg" role="status"></div><div id="app"></div>
+<script>
+const app=document.getElementById('app'),say=t=>document.getElementById('msg').textContent=t;
+const el=(t,p,x)=>{const e=document.createElement(t);if(x)e.textContent=x;p.append(e);return e};
+const btn=(p,t,f)=>{const b=el('button',p,t);b.type='button';b.onclick=()=>f().catch(e=>say(e.message));return b};
+async function api(path,method='GET',body,type){
+ const r=await fetch('/api/'+path,{method,body,headers:{authorization:'Bearer '+localStorage.token,...(type&&{'content-type':type})}}),d=await r.json().catch(()=>({error:'Error del servidor'}));
+ if(!r.ok){if(r.status===401&&path!=='login')login();throw Error(d.error)}return d}
+const save=(r,action)=>api('inv'+(r.id?'/'+r.id:''),r.id?'PUT':'POST',JSON.stringify({...r,action}),'application/json');
+function login(){app.textContent='';const f=el('form',app),c=el('input',f),p=el('input',f);c.type='email';c.placeholder='Correo';p.type='password';p.placeholder='Contraseña';el('button',f,'Entrar');
+ f.onsubmit=async e=>{e.preventDefault();try{localStorage.token=(await api('login','POST',JSON.stringify({email:c.value,password:p.value}))).token;say('');await list()}catch(x){say(x.message)}}}
+async function list(){const all=await api('inv');app.textContent='';
+ btn(app,'Nueva invitación',async()=>edit({data:{invitacion:'Te invitamos a la misa por el primer aniversario de su partida.'}}));
+ btn(app,'Cerrar sesión',async()=>{localStorage.removeItem('token');login()});
+ const u=el('ul',app);
+ for(const r of all){const li=el('li',u,(r.data.nombre||'Sin nombre')+(r.pub?' (publicada) ':' (borrador) '));
+  btn(li,'Editar',async()=>edit(r));
+  btn(li,'Duplicar',async()=>{await save({data:{...r.data,nombre:r.data.nombre+' (copia)'}});await list()});
+  btn(li,'Eliminar',async()=>{if(confirm('¿Eliminar definitivamente «'+r.data.nombre+'»?')){await api('inv/'+r.id,'DELETE');await list()}})}}
+const campos=[['nombre','Nombres y apellidos'],['foto','Fotografía','file','image/*'],['nacimiento','Fecha de nacimiento','date'],['fallecimiento','Fecha de fallecimiento','date'],['invitacion','Texto de invitación','area'],['dedicatoria','Dedicatoria familiar','area'],['cita','Frase o cita bíblica','area'],['oracion','Oración o reflexión','area'],['fecha','Fecha de la misa','date'],['hora','Hora','time'],['iglesia','Iglesia'],['direccion','Dirección'],['mapa','Enlace de Google Maps (https://…)','url'],['familia','Familiares que invitan','area'],['musica','Música (máx. 4 MB)','file','audio/*'],['fondo','Color de fondo','color','#fbf7ee'],['acento','Color dorado o de detalle','color','#a98a4b'],['texto','Color del texto','color','#4a4034'],['fuente','Tipografía de títulos','select',['Cormorant Garamond','EB Garamond','Lora']],['decoracion','Decoración','select',['cruz','flores','velas','ninguno']]];
+async function shrink(f){const b=await createImageBitmap(f),k=Math.min(1,1400/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.85))}
+function edit(r){app.textContent='';say('');const d=r.data;let busy=0;
+ btn(app,'Volver a la lista',list);
+ const slug=el('input',el('label',app,'Nombre del enlace (ej. maria-perez)'));slug.value=r.slug||'';slug.oninput=()=>r.slug=slug.value;
+ for(const[k,t,type,x]of campos){const l=el('label',app,t),i=el(type==='area'?'textarea':type==='select'?'select':'input',l);
+  if(type==='select')x.forEach(o=>el('option',i,o));else if(type&&type!=='area')i.type=type;
+  if(type==='file'){i.accept=x;if(d[k])btn(l,'Quitar archivo actual',async()=>{delete d[k];say('Archivo quitado. Guarda los cambios.')});
+   i.onchange=async()=>{busy++;try{let f=i.files[0];if(k==='foto')f=await shrink(f);say('Subiendo…');d[k]=(await api('media','POST',f,f.type)).id;say('Archivo subido. Guarda los cambios.')}catch(e){say(e.message)}busy--}}
+  else{i.value=d[k]||(type==='color'?x:type==='select'?x[0]:'');i.oninput=()=>d[k]=i.value}}
+ const go=async(a,m)=>{if(busy)return say('Espera a que termine la subida');Object.assign(r,await save(r,a));r.data=d;slug.value=r.slug;say(m+(r.pub?' Enlace: '+location.origin+'/invitacion/'+r.pubSlug:''))};
+ btn(app,'Guardar borrador',()=>go('','Guardado.'));
+ btn(app,'Vista previa',async()=>{const w=open('about:blank');await go('','Guardado.');w.location='/index.html?preview='+r.id});
+ btn(app,'Publicar',()=>go('publish','Publicada.'));
+ btn(app,'Despublicar',()=>go('unpublish','Despublicada.'))}
+localStorage.token?list().catch(e=>say(e.message)):login();
+</script>
